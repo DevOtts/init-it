@@ -1,6 +1,6 @@
 ---
 session: legacy-three
-alias: claudeanm
+alias: claudeacme
 session_id: 33333333-cccc-4ccc-8ccc-333333333333
 project: repo
 cwd: /work/repo

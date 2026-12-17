@@ -1,6 +1,6 @@
 ---
 session: legacy-one
-alias: claudinho
+alias: claudemain
 session_id: 11111111-aaaa-4aaa-8aaa-111111111111
 project: repo
 cwd: /work/repo

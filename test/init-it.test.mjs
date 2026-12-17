@@ -24,9 +24,9 @@ test('T-A-01 register on alpha --role build adds one build session with started_
   assert.equal(s.length, 1);
   assert.equal(s[0].role, 'build');
   assert.equal(s[0].session_id, 'sess-0001');
-  assert.equal(s[0].alias, 'claudinho');
+  assert.equal(s[0].alias, 'claudemain');
   assert.match(s[0].started_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
-  assert.match(r.out, /^registered sess-0001 as build on alpha; open card \.agents\/history\/claudinho\/2026-10-18--alpha-build\.md$/m);
+  assert.match(r.out, /^registered sess-0001 as build on alpha; open card \.agents\/history\/claudemain\/2026-10-18--alpha-build\.md$/m);
 });
 
 test('T-A-02 running twice keeps one entry, one open card, one INDEX row', () => {
@@ -95,14 +95,14 @@ test('T-A-06b missing alias writes "unknown" and warns; never guesses from the d
   assert.match(r.err, /warning: alias unknown/);
   assert.equal(readStatus(fx, 'alpha').sessions[0].alias, 'unknown');
   assert.ok(fs.existsSync(path.join(fx.root, '.agents/history/unknown/2026-10-18--alpha-build.md')));
-  const anm = mkFixture();
-  assert.equal(run(anm, ['alpha'], { INIT_IT_ALIAS: undefined, CLAUDE_CONFIG_DIR: '/Users/x/.claude-anm' }).code, 0);
-  assert.equal(readStatus(anm, 'alpha').sessions[0].alias, 'claudeanm');
+  const acme = mkFixture();
+  assert.equal(run(acme, ['alpha'], { INIT_IT_ALIAS: undefined, CLAUDE_CONFIG_DIR: '/home/x/.claude-acme' }).code, 0);
+  assert.equal(readStatus(acme, 'alpha').sessions[0].alias, 'claudeacme');
   const dflt = mkFixture();
   fs.mkdirSync(path.join(dflt.home, '.claude'));
-  fs.writeFileSync(path.join(dflt.home, '.claude', 'init-it.json'), '{"default_alias":"claudinho"}');
+  fs.writeFileSync(path.join(dflt.home, '.claude', 'init-it.json'), '{"default_alias":"claudemain"}');
   assert.equal(run(dflt, ['alpha'], { INIT_IT_ALIAS: undefined, CLAUDE_CONFIG_DIR: undefined }).code, 0);
-  assert.equal(readStatus(dflt, 'alpha').sessions[0].alias, 'claudinho');
+  assert.equal(readStatus(dflt, 'alpha').sessions[0].alias, 'claudemain');
 });
 
 test('T-A-07 missing status.json is created minimal (schema 1, no waves, created_by init-it)', () => {
@@ -173,14 +173,22 @@ test('T-A-10 parallel calls with different session ids all land; status.json and
   assert.equal(fs.readdirSync(path.join(fx.root, '.agents', 'history')).filter((f) => f.includes('.lock') || f.endsWith('.tmp')).length, 0);
 });
 
-test('T-A-11 open card header has implementation: [alpha], status: open and every legacy field', () => {
+test('T-A-11 open card is an OKF Session Card that keeps implementation, opened_at and every legacy field', () => {
   const fx = mkFixture();
   assert.equal(run(fx, ['alpha', '--role', 'build']).code, 0);
   const text = fs.readFileSync(cardsFor(fx, 'sess-0001')[0], 'utf8');
   assert.match(text, /^implementation: \[alpha\]$/m);
-  assert.match(text, /^status: open$/m);
+  assert.ok(text.startsWith('---\ntype: Session Card\n'));
+  assert.match(text, /^title: "alpha-build"$/m);
+  assert.match(text, /^description: ".+"$/m);
+  assert.match(text, /^status: draft$/m);
+  assert.match(text, /^x-conclude-it-outcome: open$/m);
+  assert.match(text, /^generated: \{ by: "init-it\/\d+\.\d+\.\d+", at: "\d{4}-\d{2}-\d{2}T[^"]+" \}$/m);
+  assert.match(text, /^opened_at: \d{4}-/m);
   const c = readCard(text);
-  for (const k of ['session', 'alias', 'session_id', 'project', 'cwd', 'date', 'status', 'tags']) assert.ok(c.fields[k], k);
+  for (const k of ['session', 'alias', 'session_id', 'project', 'cwd', 'date', 'status', 'tags', 'type', 'title']) assert.ok(c.fields[k], k);
+  assert.equal(c.status, 'open', 'readers see the family outcome');
+  assert.equal(c.lifecycle, 'draft');
   assert.equal(c.fields.session, 'alpha-build');
   assert.equal(c.fields.date, '2026-10-18');
   assert.deepEqual(c.implementation, ['alpha']);
@@ -208,26 +216,26 @@ test('T-A-12 INDEX: new row has the Impl column; the 3 legacy rows are unchanged
 });
 
 test('T-A-12b an old-layout INDEX (capitalised header, long separators, .agents/history link prefix) is kept byte for byte', () => {
-  const legacy = '# Session History Index — ANM\nOne line per session.\n\n| Date | Alias | Project | Session | Status | Tags | Summary |\n|------|-------|---------|---------|--------|------|---------|\n| 2026-10-16 | claudeanm | ANM | [x](.agents/history/claudeanm/2026-10-16--x.md) | done | a,b | s |\n';
-  const row = indexRow({ date: '2026-10-18', alias: 'claudeanm', project: 'ANM', impl: 'alpha', session: 'alpha-build', link: 'claudeanm/2026-10-18--alpha-build.md', status: 'open', tags: 'init-it, build', summary: 'open' });
-  const out = upsertIndex(legacy, { link: 'claudeanm/2026-10-18--alpha-build.md', row, project: 'ANM' });
+  const legacy = '# Session History Index — Acme\nOne line per session.\n\n| Date | Alias | Project | Session | Status | Tags | Summary |\n|------|-------|---------|---------|--------|------|---------|\n| 2026-10-16 | claudeacme | Acme | [x](.agents/history/claudeacme/2026-10-16--x.md) | done | a,b | s |\n';
+  const row = indexRow({ date: '2026-10-18', alias: 'claudeacme', project: 'Acme', impl: 'alpha', session: 'alpha-build', link: 'claudeacme/2026-10-18--alpha-build.md', status: 'open', tags: 'init-it, build', summary: 'open' });
+  const out = upsertIndex(legacy, { link: 'claudeacme/2026-10-18--alpha-build.md', row, project: 'Acme' });
   assert.ok(out.endsWith(legacy.slice(legacy.indexOf('| Date |'))));
-  assert.ok(out.startsWith('# Session History Index — ANM\nOne line per session.\n\n| date | alias | project | impl |'));
+  assert.ok(out.startsWith('# Session History Index — Acme\nOne line per session.\n\n| date | alias | project | impl |'));
   // an update of a row linked with the .agents/history prefix replaces that row, not a second one
-  const upd = upsertIndex(legacy, { link: 'claudeanm/2026-10-16--x.md', row: '| new |', project: 'ANM' });
+  const upd = upsertIndex(legacy, { link: 'claudeacme/2026-10-16--x.md', row: '| new |', project: 'Acme' });
   assert.equal(upd.split('\n').filter((l) => l.includes('| new |')).length, 1);
   assert.equal(upd.split('\n').filter((l) => l.includes('2026-10-16--x')).length, 0);
 });
 
 test('T-A-13 a legacy card without implementation reads as unknown and never throws', () => {
   const hist = path.join(FIXTURE, '.agents', 'history');
-  const one = readCard(fs.readFileSync(path.join(hist, 'claudinho', '2026-09-01--legacy-one.md'), 'utf8'));
+  const one = readCard(fs.readFileSync(path.join(hist, 'claudemain', '2026-09-01--legacy-one.md'), 'utf8'));
   assert.equal(one.implementation, 'unknown');
   assert.equal(one.status, 'concluded');
-  const two = readCard(fs.readFileSync(path.join(hist, 'claudinho', '2026-09-02--legacy-two.md'), 'utf8'));
+  const two = readCard(fs.readFileSync(path.join(hist, 'claudemain', '2026-09-02--legacy-two.md'), 'utf8'));
   assert.equal(two.fields.summary, 'deployed: api v2: done');
   assert.equal(two.implementation, 'unknown');
-  const three = readCard(fs.readFileSync(path.join(hist, 'claudeanm', '2026-09-03--legacy-three.md'), 'utf8'));
+  const three = readCard(fs.readFileSync(path.join(hist, 'claudeacme', '2026-09-03--legacy-three.md'), 'utf8'));
   assert.equal(three.status, 'done-with-residuals');
   for (const junk of ['', 'no frontmatter', '---\nsession: x\n', '---\n: bad\nimplementation: \n---\n', '---\nimplementation: [a, b] # two\n---\n']) {
     assert.doesNotThrow(() => readCard(junk));
@@ -237,7 +245,7 @@ test('T-A-13 a legacy card without implementation reads as unknown and never thr
 });
 
 test('T-A-16 mod fixture: an open card 30 h old with no conclude reports "stale open"', () => {
-  const hist = path.join(FIXTURE, '.agents', 'history', 'claudinho');
+  const hist = path.join(FIXTURE, '.agents', 'history', 'claudemain');
   const stale = readCard(fs.readFileSync(path.join(hist, '2026-10-08--beta-build.md'), 'utf8'));
   assert.equal(classifyCard(stale, Date.parse(stale.opened_at) + 30 * 3600e3), 'stale-open');
   const fresh = readCard(fs.readFileSync(path.join(hist, '2026-10-10--alpha-plan.md'), 'utf8'));

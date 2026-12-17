@@ -1,6 +1,6 @@
 ---
 session: alpha-plan
-alias: claudinho
+alias: claudemain
 session_id: 44444444-dddd-4ddd-8ddd-444444444444
 project: repo
 cwd: /work/repo

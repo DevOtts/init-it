@@ -33,7 +33,7 @@ const rowsByLink = (text) => {
 };
 // The fixture ships two open cards with no INDEX row (mod fixtures); every other card has exactly one row,
 // and every row points at an existing card.
-const FIXTURE_ROWLESS = new Set(['claudinho/2026-10-08--beta-build.md', 'claudinho/2026-10-10--alpha-plan.md']);
+const FIXTURE_ROWLESS = new Set(['claudemain/2026-10-08--beta-build.md', 'claudemain/2026-10-10--alpha-plan.md']);
 function assertLedgerConsistent(fx) {
   const cards = allCards(fx);
   const rows = rowsByLink(indexText(fx));
@@ -50,7 +50,7 @@ function residue(dir) {
 const noResidue = (fx) => assert.deepEqual([...residue(HIST(fx)), ...residue(path.join(fx.root, 'docs'))], []);
 
 const LEDGER_CARD = process.env.DOIT_LEDGER_CARD
-  || path.join(os.homedir(), 'Workspace', 'Devotts', 'conclude-it', 'plugins', 'conclude-it', 'skills', 'conclude-it', 'scripts', 'ledger-card.mjs');
+  || '';
 const hasLedgerCard = fs.existsSync(LEDGER_CARD);
 function lcAsync(fx, args) {
   return new Promise((resolve) => {
@@ -102,7 +102,7 @@ test('ADV-01c init-it racing ledger-card upgrade: every card keeps exactly one r
   fs.writeFileSync(body, '**Objective:** built alpha.\n');
   const jobs = [];
   for (let i = 0; i < M; i++) {
-    jobs.push(lcAsync(fx, ['upgrade', '--repo', fx.root, '--session-id', `u-${i}`, '--status', 'concluded', '--body-file', body, '--alias', 'claudinho', '--session', `alpha-build-u${i}`, '--date', '2026-10-18']));
+    jobs.push(lcAsync(fx, ['upgrade', '--repo', fx.root, '--session-id', `u-${i}`, '--status', 'concluded', '--body-file', body, '--alias', 'claudemain', '--session', `alpha-build-u${i}`, '--date', '2026-10-18']));
     jobs.push(runAsync(fx, ['alpha', '--role', 'review'], { CLAUDE_CODE_SESSION_ID: `n-${i}` }));
     if (i === 0) jobs.push(runAsync(fx, ['alpha', '--role', 'review'], { CLAUDE_CODE_SESSION_ID: 'u-0' })); // re-init racing its own conclude
   }
@@ -113,7 +113,7 @@ test('ADV-01c init-it racing ledger-card upgrade: every card keeps exactly one r
   assert.equal(doc.sessions.length, 2 * M);
   for (let i = 0; i < M; i++) {
     assert.ok(doc.sessions.find((s) => s.session_id === `u-${i}`).ended_at, `u-${i} ended`);
-    const concluded = cardsFor(fx, `u-${i}`).filter((p) => /^status: concluded$/m.test(fs.readFileSync(p, 'utf8')));
+    const concluded = cardsFor(fx, `u-${i}`).filter((p) => /^(status|x-conclude-it-outcome): concluded$/m.test(fs.readFileSync(p, 'utf8')));
     assert.equal(concluded.length, 1, `u-${i} has one concluded card`);
     assert.equal(cardsFor(fx, `n-${i}`).length, 1);
   }
@@ -191,11 +191,11 @@ test('ADV-02d stale ledger locks: an old lock held by a live unrelated pid, and 
 
 test('ADV-03 legacy cards without implementation (open and closed, no frontmatter, junk) are scanned without error', () => {
   const fx = mkFixture();
-  const d = path.join(HIST(fx), 'claudeanm');
+  const d = path.join(HIST(fx), 'claudeacme');
   fs.writeFileSync(path.join(d, '2026-09-04--no-front.md'), 'just a note, no frontmatter\n');
   fs.writeFileSync(path.join(d, '2026-09-05--half.md'), '---\nsession: half\n');
   fs.mkdirSync(path.join(d, 'nested.md')); // a directory named like a card
-  fs.writeFileSync(path.join(d, '2026-09-06--legacy-open.md'), '---\nsession: legacy-open\nalias: claudeanm\nsession_id: leg-1\nproject: repo\ncwd: /w\ndate: 2026-09-06\nstatus: open\ntags: [x]\n---\nhand-written open card\n');
+  fs.writeFileSync(path.join(d, '2026-09-06--legacy-open.md'), '---\nsession: legacy-open\nalias: claudeacme\nsession_id: leg-1\nproject: repo\ncwd: /w\ndate: 2026-09-06\nstatus: open\ntags: [x]\n---\nhand-written open card\n');
   const r = run(fx, ['alpha', '--role', 'build'], { CLAUDE_CODE_SESSION_ID: 'leg-1' });
   assert.equal(r.code, 0, r.err);
   const cards = cardsFor(fx, 'leg-1');
@@ -208,8 +208,8 @@ test('ADV-03 legacy cards without implementation (open and closed, no frontmatte
 
 test('ADV-04a a BOM + CRLF open card with stray colons and malformed lines is found and rewritten in place', () => {
   const fx = mkFixture();
-  const p = path.join(HIST(fx), 'claudinho', '2026-10-17--alpha-build.md');
-  const src = ['---', 'session: alpha-build', 'alias: claudinho', 'session_id: crlf:1', 'project: repo', 'cwd: C:\\work\\repo', 'date: 2026-10-17',
+  const p = path.join(HIST(fx), 'claudemain', '2026-10-17--alpha-build.md');
+  const src = ['---', 'session: alpha-build', 'alias: claudemain', 'session_id: crlf:1', 'project: repo', 'cwd: C:\\work\\repo', 'date: 2026-10-17',
     'status: open', 'this line has no key', ': empty key', 'odd key!: x', 'implementation: [alpha] # note', 'opened_at: 2026-10-17T08:00:00Z', 'tags: [init-it, build]', '---', 'body', ''].join('\r\n');
   fs.writeFileSync(p, `\uFEFF${src}`);
   const c = readCard(fs.readFileSync(p, 'utf8'));
@@ -239,25 +239,25 @@ test('ADV-04b a session id that would forge header lines or be cut as a comment 
 
 // ---------- 5. old INDEX layouts ----------
 
-const OLD = (eol, trailing) => ['# Session History Index — ANM', '', '| Date | Alias | Project | Session | Status | Tags | Summary |', '|------|-------|---------|---------|--------|------|---------|',
-  '| 2026-10-16 | claudeanm | ANM | [x](.agents/history/claudeanm/2026-10-16--x.md) | done | a,b | piped \\| summary |',
-  '| 2026-10-15 | claudeanm | ANM | [y](claudeanm/2026-10-15--y.md) | done | a | follow-up of [z](claudinho/2026-10-18--alpha-build.md) |'].join(eol) + (trailing ? eol : '');
-const ROW = (link, s = 'open') => indexRow({ date: '2026-10-18', alias: 'claudinho', project: 'ANM', impl: 'alpha', session: 'alpha-build', link, status: s, tags: 't', summary: 's' });
+const OLD = (eol, trailing) => ['# Session History Index — Acme', '', '| Date | Alias | Project | Session | Status | Tags | Summary |', '|------|-------|---------|---------|--------|------|---------|',
+  '| 2026-10-16 | claudeacme | Acme | [x](.agents/history/claudeacme/2026-10-16--x.md) | done | a,b | piped \\| summary |',
+  '| 2026-10-15 | claudeacme | Acme | [y](claudeacme/2026-10-15--y.md) | done | a | follow-up of [z](claudemain/2026-10-18--alpha-build.md) |'].join(eol) + (trailing ? eol : '');
+const ROW = (link, s = 'open') => indexRow({ date: '2026-10-18', alias: 'claudemain', project: 'Acme', impl: 'alpha', session: 'alpha-build', link, status: s, tags: 't', summary: 's' });
 
 test('ADV-05a old layout (caps, long separators, prefixed links, CRLF, no trailing newline): legacy lines kept, one new table', () => {
   for (const eol of ['\n', '\r\n']) for (const trailing of [true, false]) {
     const legacy = OLD(eol, trailing);
-    const link = 'claudinho/2026-10-18--alpha-build.md';
-    const out = upsertIndex(legacy, { link, row: ROW(link), project: 'ANM' });
+    const link = 'claudemain/2026-10-18--alpha-build.md';
+    const out = upsertIndex(legacy, { link, row: ROW(link), project: 'Acme' });
     assert.ok(out.endsWith(legacy.slice(legacy.indexOf('| Date |'))), 'legacy table byte for byte');
     if (eol === '\r\n') assert.equal(out.split('\r\n').join('').includes('\n'), false, 'no mixed line endings');
     assert.equal(out.split(/\r?\n/).filter((l) => l.includes('| impl |')).length, 1);
     // second upsert of the same link replaces, does not add
-    const out2 = upsertIndex(out, { link, row: ROW(link, 'concluded'), project: 'ANM' });
+    const out2 = upsertIndex(out, { link, row: ROW(link, 'concluded'), project: 'Acme' });
     assert.equal(rowsByLink(out2).get(link), 1);
     assert.ok(out2.includes('| concluded |'));
     // a prefixed legacy link is updated in place
-    const out3 = upsertIndex(out2, { link: 'claudeanm/2026-10-16--x.md', row: '| NEW |', project: 'ANM' });
+    const out3 = upsertIndex(out2, { link: 'claudeacme/2026-10-16--x.md', row: '| NEW |', project: 'Acme' });
     assert.equal(out3.split(/\r?\n/).filter((l) => l === '| NEW |').length, 1);
     assert.equal(out3.includes('2026-10-16--x.md'), false);
   }
@@ -265,20 +265,20 @@ test('ADV-05a old layout (caps, long separators, prefixed links, CRLF, no traili
 
 test('ADV-05b a summary that quotes another card link never makes the upsert hit that row', () => {
   const legacy = OLD('\n', true);
-  const link = 'claudinho/2026-10-18--alpha-build.md';
-  const out = upsertIndex(legacy, { link, row: ROW(link), project: 'ANM' });
-  assert.ok(out.includes('follow-up of [z](claudinho/2026-10-18--alpha-build.md)'), 'the legacy row that only quotes the link survives');
+  const link = 'claudemain/2026-10-18--alpha-build.md';
+  const out = upsertIndex(legacy, { link, row: ROW(link), project: 'Acme' });
+  assert.ok(out.includes('follow-up of [z](claudemain/2026-10-18--alpha-build.md)'), 'the legacy row that only quotes the link survives');
   assert.deepEqual(LEGACY(out), LEGACY(legacy));
   assert.equal(rowsByLink(out).get(link), 1);
 });
 
 test('ADV-05c no table at all, and an Impl table below a legacy table: no second Impl header', () => {
   const plain = '# notes\nfree text only';
-  const link = 'claudinho/2026-10-18--alpha-build.md';
-  const a = upsertIndex(plain, { link, row: ROW(link), project: 'ANM' });
+  const link = 'claudemain/2026-10-18--alpha-build.md';
+  const a = upsertIndex(plain, { link, row: ROW(link), project: 'Acme' });
   assert.ok(a.startsWith('# notes\nfree text only\n\n| date | alias | project | impl |'));
-  const mixed = `${OLD('\n', true)}\n| date | alias | project | impl | session | status | tags | summary |\n|---|---|---|---|---|---|---|---|\n${ROW('claudinho/old.md')}\n`;
-  const b = upsertIndex(mixed, { link, row: ROW(link), project: 'ANM' });
+  const mixed = `${OLD('\n', true)}\n| date | alias | project | impl | session | status | tags | summary |\n|---|---|---|---|---|---|---|---|\n${ROW('claudemain/old.md')}\n`;
+  const b = upsertIndex(mixed, { link, row: ROW(link), project: 'Acme' });
   assert.equal(b.split('\n').filter((l) => l.startsWith('| date | alias | project | impl |')).length, 1);
   assert.equal(rowsByLink(b).get(link), 1);
 });

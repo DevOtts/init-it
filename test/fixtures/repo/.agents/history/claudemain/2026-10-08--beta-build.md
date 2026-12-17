@@ -1,6 +1,6 @@
 ---
 session: beta-build
-alias: claudinho
+alias: claudemain
 session_id: 55555555-eeee-4eee-8eee-555555555555
 project: repo
 cwd: /work/repo
