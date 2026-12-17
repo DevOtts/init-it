@@ -1,9 +1,12 @@
 // ledger.mjs - session ledger card + INDEX helpers for init-it. Zero dependencies, Node 18+.
-// Format: <repo>/.agents/history/INDEX.md + <alias>/YYYY-MM-DD--<session>.md (the /conclude-it Step 2.5 ledger),
-// plus the two new header fields `implementation: [..]` and `status: open`.
+// Format: <repo>/.agents/history/<alias>/YYYY-MM-DD--<session>.md (the /conclude-it Step 2.5 ledger) plus its index.
+// The open card is an OKF v0.3 Session Card (type, title, description, status: draft, x-conclude-it-outcome: open,
+// generated) that keeps the legacy keys and the init-it keys `implementation: [..]` and `opened_at`.
+// The index is decided per ledger folder: an OKF index.md (bullets) + log.md, or a legacy INDEX.md table (kept).
 // Authored by DevOtts (https://github.com/DevOtts).
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const STALE_OPEN_MS = 24 * 60 * 60 * 1000;
 export const INDEX_HEADER_IMPL = '| date | alias | project | impl | session | status | tags | summary |';
@@ -57,6 +60,22 @@ export function parseCard(text) {
   return { fields, order, body: lines.slice(end + 1).join('\n'), hasFrontmatter: true };
 }
 
+export const unq = (v) => {
+  if (v == null) return null; const t = String(v).trim();
+  if (/^".*"$/.test(t)) { try { return JSON.parse(t); } catch { return t.slice(1, -1); } }
+  return /^'.*'$/.test(t) ? t.slice(1, -1).replace(/''/g, "'") : t;
+};
+export const OKF_STATUS = new Set(['draft', 'stable', 'deprecated']);
+export const OUTCOME_KEY = 'x-conclude-it-outcome';
+// The family outcome: x-conclude-it-outcome, else a non-OKF legacy `status` value (cards written before OKF).
+// A reader of "is this card open?" accepts both `status: open` (legacy) and `x-conclude-it-outcome: open`.
+export function outcomeOf(fields) {
+  const o = unq(fields[OUTCOME_KEY]);
+  if (o != null && o !== '') return o;
+  const st = unq(fields.status);
+  return st && !OKF_STATUS.has(st) ? st : null;
+}
+
 // The reader every consumer can share. implementation: absent -> 'unknown' (legacy card), '[]' -> [].
 export function readCard(text) {
   const { fields, body, hasFrontmatter } = parseCard(text);
@@ -68,7 +87,8 @@ export function readCard(text) {
     session: fields.session ?? 'unknown',
     session_id: fields.session_id || 'unknown',
     alias: fields.alias || 'unknown',
-    status: fields.status || 'unknown',
+    status: outcomeOf(fields) || 'unknown',
+    lifecycle: unq(fields.status) || null,
     implementation: impl,
     opened_at: fields.opened_at || null,
     date: fields.date || null,
@@ -77,7 +97,7 @@ export function readCard(text) {
 
 // open (fresh) | stale-open (open > 24 h, no conclude) | concluded | <other legacy status as-is> | unknown
 export function classifyCard(card, now = Date.now()) {
-  const st = String(card.status || 'unknown').toLowerCase();
+  const st = String(card.status || 'unknown').toLowerCase(); // card.status is the family outcome (see readCard)
   if (st !== 'open') return st === '' ? 'unknown' : (st === 'concluded' || st === 'shipped' ? 'concluded' : st);
   let t = card.opened_at ? Date.parse(card.opened_at) : NaN;
   if (Number.isNaN(t) && card.date) t = Date.parse(`${card.date}T00:00:00`);
@@ -86,25 +106,42 @@ export function classifyCard(card, now = Date.now()) {
 }
 
 const yamlList = (xs) => `[${xs.join(', ')}]`;
+// A YAML 1.2 double-quoted scalar (a JSON string); newlines flattened so a value can never forge another key.
+export const yq = (v) => JSON.stringify(String(v ?? '').replace(/[\r\n]+/g, ' ').trim());
+export const isoNow = () => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+export function pluginVersion() {
+  try {
+    const p = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.claude-plugin', 'plugin.json');
+    return JSON.parse(fs.readFileSync(p, 'utf8')).version || '0.0.0';
+  } catch { return '0.0.0'; }
+}
+export const generatedBy = () => `init-it/${pluginVersion()}`;
+export const cardDescription = (role) => `open: ${role} session registered by init-it`;
 
-export function renderOpenCard(c0) {
+export function renderOpenCard(c0, { at = isoNow() } = {}) {
   // A header value is one line: a newline in a value would forge another header field (INIT-08).
   const one = (v) => (typeof v === 'string' ? v.replace(/[\r\n]+/g, ' ') : v);
   const c = { ...Object.fromEntries(Object.entries(c0).map(([k, v]) => [k, one(v)])), implementation: c0.implementation.map(one) };
   const head = [
     '---',
+    'type: Session Card',
+    `title: ${yq(c.session)}`,
+    `description: ${yq(cardDescription(c.role))}`,
+    'status: draft',
+    `${OUTCOME_KEY}: open`,
     `session: ${c.session}`,
     `alias: ${c.alias}`,
     `session_id: ${c.session_id}`,
     `project: ${c.project}`,
     `cwd: ${c.cwd}`,
     `date: ${c.date}`,
-    'status: open',
     `implementation: ${yamlList(c.implementation)}`,
     `opened_at: ${c.opened_at}`,
     `tags: ${yamlList(['init-it', c.role])}`,
-    '---',
+    `generated: { by: ${yq(generatedBy())}, at: ${yq(at)} }`,
   ];
+  if (c0.run_id) head.push(`x-do-it-run: ${yq(c0.run_id)}`);
+  head.push('---');
   const impl = c.implementation.length ? c.implementation.join(', ') : 'none (registered with --none)';
   const body = [
     `**Objective:** open ${c.role} session, registered by /init-it. /conclude-it Step 2.5 rewrites this card in place.`,
@@ -187,6 +224,96 @@ export function upsertIndex(text, { link, row, project }) {
   if (hasImpl) lines.splice(h + 2, 0, row);
   else lines.splice(h, 0, INDEX_HEADER_IMPL, INDEX_SEP_IMPL, row, '');
   return lines.join(eol);
+}
+
+// ---------- OKF index.md / log.md (same format as conclude-it's ledger.mjs) ----------
+
+const mdText = (s) => String(s ?? '').replace(/[\r\n]+/g, ' ').replace(/([[\]])/g, '\\$1').trim();
+export function bulletLine(e) {
+  const head = e.link ? `* [${mdText(e.title)}](${e.link})` : `* ${mdText(e.title)}`;
+  const d = String(e.description ?? '').replace(/[\r\n]+/g, ' ').trim();
+  return d ? `${head} - ${d}` : head;
+}
+export function logLine(e) {
+  const ref = e.link ? `[${mdText(e.title)}](${e.link})` : mdText(e.title);
+  const tail = [e.alias, e.outcome].map((x) => String(x ?? '').replace(/[\r\n]+/g, ' ').trim()).filter(Boolean).join(' · ');
+  return `* **Session**: ${ref}${tail ? ` — ${tail}` : ''}`;
+}
+export const defaultIndexMeta = (project) => ({
+  title: `Session history${project ? ` (${project})` : ''}`,
+  description: 'One card per session that worked here, newest first. Read the card before distilling a transcript.',
+});
+const DATE = /^(\d{4}-\d{2}-\d{2})/;
+const monthOf = (d) => (DATE.exec(String(d ?? '')) || [])[1]?.slice(0, 7) || null;
+const dayOf = (d) => (DATE.exec(String(d ?? '')) || [])[1] || null;
+const indexHeader = ({ title, description }) => ['---', 'okf_version: "0.3"', `title: ${yq(title)}`, `description: ${yq(description)}`, '---', ''].join('\n');
+const linkOfBullet = (l) => { const m = /^\* \[(?:[^\]\\]|\\.)*\]\(([^()\s]+)\)/.exec(l); return m ? m[1] : null; };
+
+export function renderIndex(meta, entries) {
+  const out = [indexHeader(meta)];
+  let cur;
+  for (const e of entries) {
+    const m = monthOf(e.date) || 'Undated';
+    if (m !== cur) { out.push(`# ${m}`, ''); cur = m; }
+    out.push(bulletLine(e));
+  }
+  out.push('');
+  return `${out.join('\n').replace(/\n+$/, '')}\n`;
+}
+// Upsert one bullet: replace the bullet linking the same card, else insert at the top of its month section
+// (creating the section in date order, newest first).
+export function upsertIndexBullet(text, e, meta) {
+  const line = bulletLine(e);
+  if (text == null || text.trim() === '') return renderIndex(meta, [e]);
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) if (e.link && linkOfBullet(lines[i]) === e.link) { if (lines[i] === line) return text; lines[i] = line; return lines.join(eol); }
+  const m = monthOf(e.date) || 'Undated';
+  const h = lines.findIndex((l) => l === `# ${m}`);
+  if (h >= 0) { let j = h + 1; while (j < lines.length && lines[j].trim() === '') j++; lines.splice(j, 0, line); return lines.join(eol); }
+  let at = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const x = /^# (\d{4}-\d{2}|Undated|Notes.*)$/.exec(lines[i]); if (!x) continue;
+    if (m === 'Undated' ? x[1].startsWith('Notes') : (!/^\d/.test(x[1]) || x[1] < m)) { at = i; break; }
+  }
+  const block = [`# ${m}`, '', line, ''];
+  if (at < 0) { while (lines.length && lines[lines.length - 1] === '') lines.pop(); lines.push('', ...block); }
+  else lines.splice(at, 0, ...block);
+  return `${lines.join(eol).replace(/(\r?\n)+$/, '')}${eol}`;
+}
+export function addLogEntry(text, e) {
+  const d = dayOf(e.date); if (!d) return text;
+  const line = logLine(e);
+  if (text == null || text.trim() === '') return `# Session log\n\n## ${d}\n${line}\n`;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  const h = lines.findIndex((l) => l === `## ${d}`);
+  if (h >= 0) {
+    for (let j = h + 1; j < lines.length && !/^##? /.test(lines[j]); j++) if (lines[j] === line) return text;
+    lines.splice(h + 1, 0, line); return lines.join(eol);
+  }
+  const at = lines.findIndex((l) => { const x = /^## (\d{4}-\d{2}-\d{2})$/.exec(l); return x && x[1] < d; });
+  if (at < 0) { while (lines.length && lines[lines.length - 1] === '') lines.pop(); lines.push('', `## ${d}`, line); return `${lines.join(eol)}${eol}`; }
+  lines.splice(at, 0, `## ${d}`, line, '');
+  return lines.join(eol);
+}
+
+// Which index format does this ledger folder use? Decided by CONTENT, not by file name: on a case-insensitive
+// filesystem index.md and INDEX.md are one file, so the name can lie. A markdown table (date/session header row)
+// with no OKF frontmatter and no bullet list is legacy; anything else (bullets, okf_version, empty) is OKF.
+// Returns { mode: 'okf' | 'legacy' | 'none', file, text }. `file` is the name as stored on disk.
+export function detectIndex(dir) {
+  let names = []; try { names = fs.readdirSync(dir); } catch { /* no folder yet */ }
+  const file = names.includes('index.md') ? 'index.md' : names.includes('INDEX.md') ? 'INDEX.md' : null;
+  if (!file) return { mode: 'none', file: null, text: null };
+  const text = fs.readFileSync(path.join(dir, file), 'utf8');
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const hasFm = /^okf_version\s*:/m.test(text) && lines[0].trim() === '---';
+  const hasBullet = lines.some((l) => linkOfBullet(l));
+  let hasTable = false;
+  for (let i = 0; i < lines.length; i++) if (isHeader(lines, i)) { hasTable = true; break; }
+  const legacy = hasTable && !hasFm && !hasBullet;
+  return { mode: legacy ? 'legacy' : 'okf', file, text };
 }
 
 // ---------- lock + atomic write (same discipline as status-write) ----------

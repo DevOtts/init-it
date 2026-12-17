@@ -10,7 +10,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
-  readCard, renderOpenCard, indexRow, upsertIndex, withLockSync, writeAtomicText, findOpenCard, parseList,
+  readCard, renderOpenCard, indexRow, upsertIndex, withLockSync, writeAtomicText, findOpenCard, parseList, detectIndex, upsertIndexBullet, addLogEntry, defaultIndexMeta, cardDescription, unq,
 } from './ledger.mjs';
 
 export const ROLES = ['plan', 'build', 'review', 'conclude', 'other'];
@@ -42,7 +42,7 @@ export function hostSessionId(env, flags = {}) {
   return typeof v === 'string' && v.trim() ? v.trim() : null;
 }
 
-// Alias rule: explicit --alias / INIT_IT_ALIAS; else CLAUDE_CONFIG_DIR basename ".claude-anm" -> "claudeanm"
+// Alias rule: explicit --alias / INIT_IT_ALIAS; else CLAUDE_CONFIG_DIR basename ".claude-acme" -> "claudeacme"
 // (the ledger's existing alias dirs); the default config dir (unset or ".claude") only resolves through
 // default_alias in the init-it config file. Otherwise null -> "unknown" + warning.
 export function hostAlias(env, flags = {}) {
@@ -214,6 +214,7 @@ export function register(opts) {
   const date = opts.date || localDate();
   const openedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const project = path.basename(root);
+  const runId = env.DO_IT_RUN_ID || null;
   let cardPath;
   try {
     fs.mkdirSync(path.join(histDir, alias), { recursive: true });
@@ -227,24 +228,39 @@ export function register(opts) {
         card = {
           session: prev.session, alias: prev.alias, session_id: prev.session_id, project: prev.fields.project || project,
           cwd: prev.fields.cwd || cwd, date: prev.date || date, implementation: implList, opened_at: prev.opened_at || openedAt, role,
+          run_id: unq(prev.fields['x-do-it-run']) || runId,
         };
         file = hit.file; cardAlias = hit.alias;
       } else {
         cardAlias = alias;
         let stem = `${date}--${session}`; file = `${stem}.md`;
         for (let n = 2; fs.existsSync(path.join(histDir, alias, file)); n++) file = `${stem}-${n}.md`;
-        card = { session, alias, session_id: sid, project, cwd, date, implementation: impl ? [impl.name] : [], opened_at: openedAt, role };
+        card = { session, alias, session_id: sid, project, cwd, date, implementation: impl ? [impl.name] : [], opened_at: openedAt, role, run_id: runId };
       }
       cardPath = path.join(histDir, cardAlias, file);
       writeAtomicText(cardPath, renderOpenCard(card), 'after-card-tmp');
-      const indexFile = path.join(histDir, 'INDEX.md');
-      let text = null; try { text = fs.readFileSync(indexFile, 'utf8'); } catch { /* new */ }
       const link = `${cardAlias}/${file}`;
-      const row = indexRow({
-        date: card.date, alias: cardAlias, project: card.project, impl: card.implementation.join(', '), session: card.session, link,
-        status: 'open', tags: `init-it, ${role}`, summary: `open: ${role} session registered by init-it`,
-      });
-      writeAtomicText(indexFile, upsertIndex(text, { link, row, project }), 'after-index-tmp');
+      const idx = detectIndex(histDir);
+      if (idx.mode === 'legacy') {
+        // Only a legacy INDEX.md table exists: keep adding the table row (no split into index.md + log.md).
+        const row = indexRow({
+          date: card.date, alias: cardAlias, project: card.project, impl: card.implementation.join(', '), session: card.session, link,
+          status: 'open', tags: `init-it, ${role}`, summary: cardDescription(role),
+        });
+        const indexFile = path.join(histDir, idx.file);
+        writeAtomicText(indexFile, upsertIndex(idx.text, { link, row, project }), 'after-index-tmp');
+        warn.push(`notice: legacy ${idx.file} table in use in ${path.relative(root, histDir)}; do-it migrate converts it to index.md + log.md`);
+      } else {
+        // OKF ledger (or none yet): one bullet under its month in index.md, one entry in log.md.
+        const indexFile = path.join(histDir, idx.file || 'index.md');
+        const logFile = path.join(histDir, 'log.md');
+        let logText = null; try { logText = fs.readFileSync(logFile, 'utf8'); } catch { /* new */ }
+        const e = { date: card.date, title: card.session, link, description: cardDescription(role) };
+        const nextIndex = upsertIndexBullet(idx.text, e, defaultIndexMeta(project));
+        if (nextIndex !== idx.text) writeAtomicText(indexFile, nextIndex, 'after-index-tmp');
+        const nextLog = addLogEntry(logText, { date: card.date, title: card.session, link, alias: cardAlias, outcome: 'open' });
+        if (nextLog !== logText) writeAtomicText(logFile, nextLog);
+      }
     });
   } catch (e) {
     if (e instanceof InitError) throw e;
