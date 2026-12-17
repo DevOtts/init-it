@@ -1,6 +1,6 @@
 ---
 session: legacy-two
-alias: claudinho
+alias: claudemain
 session_id: 22222222-bbbb-4bbb-8bbb-222222222222
 project: repo
 cwd: /work/repo

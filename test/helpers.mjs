@@ -27,7 +27,7 @@ export function mkFixture() {
 export function envFor(fx, extra = {}) {
   const env = {
     PATH: process.env.PATH, HOME: fx.home, DOIT_STATUS_WRITE: WRITER, INIT_IT_TEST_DATE: DATE,
-    CLAUDE_CODE_SESSION_ID: 'sess-0001', INIT_IT_ALIAS: 'claudinho', ...extra,
+    CLAUDE_CODE_SESSION_ID: 'sess-0001', INIT_IT_ALIAS: 'claudemain', ...extra,
   };
   for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
   return env;
