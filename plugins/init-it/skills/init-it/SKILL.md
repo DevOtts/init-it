@@ -1,6 +1,6 @@
 ---
 name: init-it
-description: Register this Claude Code session against an implementation so the harness can show it live — one deterministic script, no context boot. Adds this session to docs/implementations/<name>/status.json sessions[] (through build-it's status-write, never by hand), writes an open ledger card (status open, implementation [name]) and one INDEX row, optionally prints the rename hint. Idempotent, zero network and zero model calls. Use when the user says "/init-it <name>", "register this session on <name>", "I'm working on <name>", "tag this session to the implementation", or at the top of a plan/build/review session on a docs/implementations folder. Not a context bootstrap — that is /session-init.
+description: Register this Claude Code session against an implementation so the harness can show it live — one deterministic script, no context boot. Adds this session to docs/implementations/<name>/status.json sessions[] (through build-it's status-write, never by hand), writes an open ledger card (an OKF Session Card: status draft, outcome open, implementation [name]) and one index entry, optionally prints the rename hint. Idempotent, zero network and zero model calls. Use when the user says "/init-it <name>", "register this session on <name>", "I'm working on <name>", "tag this session to the implementation", or at the top of a plan/build/review session on a docs/implementations folder. Not a context bootstrap — that is /session-init.
 author: DevOtts
 author_url: https://github.com/DevOtts
 ---
@@ -28,7 +28,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/init-it.mjs" <args>
 
 Pass the user's arguments through unchanged. Do not add `--session-id` or `--alias`
 yourself: the script reads them from the host (`$CLAUDE_CODE_SESSION_ID`, and
-`$CLAUDE_CONFIG_DIR` such as `~/.claude-anm` → `claudeanm`). A missing value is written as
+`$CLAUDE_CONFIG_DIR` such as `~/.claude-acme` → `claudeacme`). A missing value is written as
 `"unknown"` with a warning; never supply a guessed one.
 
 ## What the script does (in this order)
@@ -41,8 +41,10 @@ yourself: the script reads them from the host (`$CLAUDE_CODE_SESSION_ID`, and
    role, never duplicates. A missing `status.json` is created minimal (schema 1, no waves,
    `created_by: "init-it"`). Invalid JSON → exit 3, file untouched.
 3. Writes the open card `<repo>/.agents/history/<alias>/<date>--<name>-<role>.md`
-   (`status: open`, `implementation: [<name>]`, `opened_at`) and one INDEX row in the
-   8-column table (`Impl` between Project and Session). Legacy rows are never rewritten.
+   (`type: Session Card`, `status: draft`, `x-conclude-it-outcome: open`, `implementation: [<name>]`, `opened_at`) and one index entry, by what the
+   ledger folder already has (decided by content, not file name): an OKF `index.md` gets a bullet under its month
+   plus a `log.md` entry; a legacy `INDEX.md` table keeps getting its 8-column row (legacy rows are never
+   rewritten); with neither, `index.md` and `log.md` are created.
 4. `--rename`: prints `rename skipped: host (type /rename <name>-<role> …)`. Relay it; if the
    user wants the rename, they type `/rename`.
 5. Prints `registered <session_id> as <role> on <name>; open card <path>`.
@@ -64,7 +66,7 @@ yourself: the script reads them from the host (`$CLAUDE_CODE_SESSION_ID`, and
 - `/conclude-it` Step 2.5 later rewrites the same card in place (`concluded`/`shipped`) and
   sets `ended_at`; an open card older than 24 hours without that reads as "stale open".
 - The default config dir (`~/.claude`) has no alias of its own: set `default_alias` in
-  `~/.claude/init-it.json` (for example `{"default_alias": "claudinho"}`) or the alias stays
+  `~/.claude/init-it.json` (for example `{"default_alias": "claudemain"}`) or the alias stays
   `"unknown"`.
 
 ---

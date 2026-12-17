@@ -10,7 +10,7 @@
     {
       "name": "init-it",
       "source": "./plugins/init-it",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "description": "Register this session against docs/implementations/<name>: status.json sessions[] entry (via build-it status-write), open ledger card, INDEX row. Deterministic, idempotent, no network.",
       "author": {
         "name": "DevOtts",
